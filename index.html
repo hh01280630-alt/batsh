@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="نوت البطش">
-<style>:root{color-scheme:light}html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}</style>
+<style>:root{color-scheme:light}html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800&family=Tajawal:wght@400;500;700&display=swap">
 <style>
 /* Layout: ledger-style single column, summary strip on top, tabs below, one list per tab. */
@@ -46,6 +46,17 @@ h1{margin:0;font-size:1.9rem;font-weight:800;text-wrap:balance}
 .cash .left b{font-family:var(--font-head);font-size:1.05rem;font-variant-numeric:tabular-nums;color:var(--fg)}
 .cash .left b.pos{color:var(--accent)}
 .cash .left b.neg{color:var(--warn)}
+.addcash{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:10px}
+.addcash input[type=number]{flex:0 1 130px}
+.addcash input[name=note]{flex:1 1 150px}
+.cash details{flex:1 1 100%;border-top:0;padding-top:0}
+.cash ul li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:.92rem}
+.cash ul li.none{display:block;color:var(--muted);border-top:0}
+.pay .lbl{color:var(--muted);font-size:.85rem}
+.pay input[type=date]{width:150px}
+.sub{margin:6px 0 0}
+.kindrow{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.varbox{flex:1 1 100%;color:var(--muted);font-size:.9rem;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .banner{background:var(--ok-bg);border-radius:10px;padding:10px 14px;font-size:.95rem}
 .banner b{font-family:var(--font-head)}
 .banner.ex{background:var(--warn-bg);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -118,6 +129,15 @@ details .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
     <label for="cash">المبلغ المتاح معاك</label>
     <input id="cash" type="number" min="0" inputmode="decimal" placeholder="اكتب المبلغ">
     <div class="left" id="left"></div>
+    <form class="addcash" id="addcash">
+      <input id="addamt" name="amt" type="number" min="1" inputmode="decimal" placeholder="مبلغ جديد" aria-label="المبلغ المضاف" required>
+      <input id="addnote" name="note" placeholder="من فين؟ (اختياري)" aria-label="مصدر المبلغ">
+      <button class="btn" type="submit">إضافة مال</button>
+    </form>
+    <details id="cashlog">
+      <summary>سجل الإضافات</summary>
+      <ul id="loglist"></ul>
+    </details>
   </div>
   <div class="sum" id="sum"></div>
   <div id="banners"></div>
@@ -149,9 +169,9 @@ const TABS=[
   {k:'pri',label:'الأولويات',hint:'اللي لازم يتعمل الأول. العاجل بيظهر فوق.'},
   {k:'prep',label:'مبالغ التحضير',hint:'فلوس لازم تجهزها: إيجار، مرتبات، فواتير، أي مبلغ جاي.'},
   {k:'debt',label:'ديون للسداد',hint:'فلوس عليك لناس. اكتب اللي سددته ويتخصم من الباقي.'},
-  {k:'sup',label:'الموردين',hint:'الموردين اللي ليهم فلوس عندك، وأيام زيارتهم.'},
+  {k:'sup',label:'الموردين',hint:'الموردين اللي ليهم فلوس عندك. الثابت بييجي في أيام الأسبوع نفسها، وغير الثابت بتحدد له ميعاد الزيارة الجاية.'},
   {k:'miss',label:'منتجات ناقصة',hint:'أي منتج مش موجود على السيستم وعايز تدخله.'},
-  {k:'visits',label:'جدول الزيارات',hint:'مين بييجي أنهي يوم. الأيام بتتحدد من تبويب الموردين.'}
+  {k:'visits',label:'جدول الزيارات',hint:'الثابتين حسب أيام الأسبوع، وغير الثابتين بتاريخ الزيارة. الأيام والتواريخ بتتحدد من تبويب الموردين.'}
 ];
 const EMPTY={pri:'مفيش أولويات دلوقتي.',prep:'مفيش مبالغ مطلوب تحضيرها.',debt:'مفيش ديون مسجلة.',sup:'لسه ما سجلتش موردين.',miss:'مفيش منتجات ناقصة.'};
 
@@ -159,10 +179,11 @@ function sample(){return{
   pri:[{id:uid(),text:'مراجعة الجرد الأسبوعي',lvl:1,done:false,ex:1},{id:uid(),text:'تغيير ملصقات الأسعار',lvl:0,done:false,ex:1}],
   prep:[{id:uid(),text:'إيجار المحل',amount:8000,due:plus(5),done:false,ex:1}],
   debt:[{id:uid(),text:'أ. محمود (سلفة)',amount:3500,due:plus(2),done:false,ex:1}],
-  sup:[{id:uid(),text:'مورد الألبان',amount:4200,phone:'',days:[6,2],done:false,ex:1},{id:uid(),text:'مورد المعلبات',amount:0,phone:'',days:[4],done:false,ex:1}],
-  miss:[{id:uid(),text:'عصير مانجو 1 لتر',qty:'12 كرتونة',sup:'',done:false,ex:1}]
+  sup:[{id:uid(),text:'مورد الألبان',amount:4200,phone:'',fixed:true,days:[6,2],visit:'',done:false,ex:1},{id:uid(),text:'مورد المعلبات',amount:0,phone:'',fixed:true,days:[4],visit:'',done:false,ex:1},{id:uid(),text:'مورد الخضار',amount:1500,phone:'',fixed:false,days:[],visit:plus(3),done:false,ex:1}],
+  miss:[{id:uid(),text:'عصير مانجو 1 لتر',qty:'12 كرتونة',sup:'',done:false,ex:1}],
+  income:[]
 }}
-function load(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);if(o&&o.pri)return o}}catch(e){}return null}
+function load(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);if(o&&o.pri){o.income=o.income||[];return o}}}catch(e){}return null}
 let S=load()||sample(), tab='pri';
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
@@ -192,9 +213,9 @@ function head(){
     `<div class="tile debt"><small>ديون للسداد</small><div class="num">${money(sumOf('debt'))}</div></div>`+
     `<div class="tile debt"><small>مستحق للموردين</small><div class="num">${money(sumOf('sup'))}</div></div>`;
   const td=now.getDay(), tm=(td+1)%7;
-  const who=d=>S.sup.filter(s=>!s.done||true).filter(s=>(s.days||[]).includes(d));
+  const who=(d,dateIso)=>S.sup.filter(s=>s.fixed!==false?(s.days||[]).includes(d):s.visit===dateIso);
   const fmt=l=>l.map(s=>esc(s.text)+(s.amount>0&&!s.done?' (له '+money(s.amount)+')':'')).join('، ');
-  const a=who(td), b=who(tm);
+  const a=who(td,plus(0)), b=who(tm,plus(1));
   let h='';
   h+=`<div class="banner"><b>زيارات النهارده:</b> ${a.length?fmt(a):'مفيش موردين النهارده'}`+
      `<br><b>بكرة (${DAYS[tm]}):</b> ${b.length?fmt(b):'مفيش'}</div>`;
@@ -214,7 +235,7 @@ const FORMS={
   pri:`<input name="text" placeholder="إيه الأولوية؟" required><select name="lvl" aria-label="الأهمية"><option value="1">عاجل</option><option value="0">عادي</option></select>`,
   prep:`<input name="text" placeholder="مبلغ إيه؟ (إيجار، مرتبات...)" required><input name="amount" type="number" min="0" inputmode="decimal" placeholder="المبلغ" required><input name="due" type="date" aria-label="تاريخ الاستحقاق">`,
   debt:`<input name="text" placeholder="الدين لمين؟" required><input name="amount" type="number" min="0" inputmode="decimal" placeholder="المبلغ" required><input name="due" type="date" aria-label="تاريخ السداد">`,
-  sup:`<input name="text" placeholder="اسم المورد" required><input name="amount" type="number" min="0" inputmode="decimal" placeholder="له كام؟ (اختياري)"><input name="phone" type="tel" placeholder="الموبايل (اختياري)"><div class="days">${ORDER.map(d=>`<label><input type="checkbox" name="days" value="${d}"><span>${DAYS[d]}</span></label>`).join('')}</div>`,
+  sup:`<input name="text" placeholder="اسم المورد" required><input name="amount" type="number" min="0" inputmode="decimal" placeholder="له كام؟ (اختياري)"><input name="phone" type="tel" placeholder="الموبايل (اختياري)"><div class="kindrow"><select name="kind" aria-label="نوع الزيارة"><option value="fix">زيارته ثابتة (نفس الأيام كل أسبوع)</option><option value="var">زيارته غير ثابتة (بميعاد محدد)</option></select></div><div class="days fixedbox">${ORDER.map(d=>`<label><input type="checkbox" name="days" value="${d}"><span>${DAYS[d]}</span></label>`).join('')}</div><div class="varbox" hidden><label for="visitnew">ميعاد الزيارة الجاية (اختياري)</label><input id="visitnew" name="visit" type="date"></div>`,
   miss:`<input name="text" placeholder="اسم المنتج" required><input name="qty" placeholder="الكمية" ><input name="sup" placeholder="المورد (اختياري)">`
 };
 
@@ -225,7 +246,8 @@ function rowHtml(k,it){
   if(k==='pri')m.push(`<span class="pill ${it.lvl?'urgent':''}">${it.lvl?'عاجل':'عادي'}</span>`);
   if(due&&!it.done)m.push(`<span class="pill ${due.cls}">${due.txt}</span>`);
   if(k==='sup'){
-    if((it.days||[]).length)m.push('بييجي: '+ORDER.filter(d=>it.days.includes(d)).map(d=>DAYS[d]).join('، '));
+    if(it.fixed!==false){m.push('<span class="pill">ثابت</span>');if((it.days||[]).length)m.push('بييجي: '+ORDER.filter(d=>it.days.includes(d)).map(d=>DAYS[d]).join('، '))}
+    else{m.push('<span class="pill">غير ثابت</span>');const vi=dueInfo(it.visit);m.push(vi?`زيارته: ${new Date(it.visit+'T00:00:00').toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})} <span class="pill ${vi.cls}">${vi.txt}</span>`:'مفيش ميعاد لسه')}
     if(it.phone)m.push(`<span dir="ltr">${esc(it.phone)}</span>`);
   }
   if(k==='miss'){if(it.qty)m.push('الكمية: '+esc(it.qty));if(it.sup)m.push('المورد: '+esc(it.sup))}
@@ -233,18 +255,29 @@ function rowHtml(k,it){
   const amt=hasAmt&&(it.amount>0||k!=='sup')?`<div class="amt ${k==='prep'?'':'debt'}">${money(it.amount)}</div>`:'';
   const canPay=(k==='debt'||k==='sup')&&!it.done&&it.amount>0;
   const pay=canPay?`<form class="pay" data-pay="${k}:${it.id}"><input type="number" name="p" min="1" max="${it.amount}" inputmode="decimal" placeholder="سددت كام؟" aria-label="المبلغ المسدد"><button class="btn ghost" type="submit">سدّد</button></form>`:'';
+  const vis=k==='sup'&&it.fixed===false?`<form class="pay" data-visit="${it.id}"><span class="lbl">الزيارة الجاية</span><input type="date" name="v" value="${esc(it.visit||'')}" aria-label="ميعاد الزيارة الجاية"><button class="btn ghost" type="submit">حفظ الميعاد</button></form>`:'';
   return `<li class="row${it.done?' done':''}"><button class="chk" type="button" data-act="toggle" data-k="${k}" data-id="${it.id}" aria-label="تم" aria-pressed="${!!it.done}">${it.done?'✓':''}</button>`+
     `<div><div class="t">${esc(it.text)}</div><div class="m">${m.join('')}</div></div>`+
-    `<div class="side">${amt}<button class="del" type="button" data-act="del" data-k="${k}" data-id="${it.id}">حذف</button></div>${pay}</li>`;
+    `<div class="side">${amt}<button class="del" type="button" data-act="del" data-k="${k}" data-id="${it.id}">حذف</button></div>${pay}${vis}</li>`;
 }
 
 function visitsHtml(){
   const td=new Date().getDay();
   return '<div class="week">'+ORDER.map(d=>{
-    const l=S.sup.filter(s=>(s.days||[]).includes(d));
+    const l=S.sup.filter(s=>s.fixed!==false&&(s.days||[]).includes(d));
     return `<div class="day${d===td?' now':''}"><h3><span>${DAYS[d]}</span>${d===td?'<span class="pill soon">النهارده</span>':''}</h3>`+
       (l.length?'<ul>'+l.map(s=>`<li><span>${esc(s.text)}</span><span class="amt ${s.amount>0?'debt':''}">${s.amount>0?money(s.amount):''}</span></li>`).join('')+'</ul>':'<div class="none">مفيش زيارات</div>')+'</div>';
-  }).join('')+'</div>';
+  }).join('')+'</div>'+varHtml();
+}
+function varHtml(){
+  const l=S.sup.filter(s=>s.fixed===false).sort((a,b)=>(a.visit||'9999')>(b.visit||'9999')?1:-1);
+  let h='<h2 class="sub">زيارات غير ثابتة</h2>';
+  if(!l.length)return h+'<div class="empty">مفيش موردين بزيارات غير ثابتة. ضيف مورد من تبويب الموردين واختار "غير ثابتة".</div>';
+  return h+'<ul>'+l.map(s=>{
+    const di=dueInfo(s.visit);
+    const when=s.visit?`<span>${new Date(s.visit+'T00:00:00').toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}</span><span class="pill ${di.cls}">${di.txt}</span>`:'<span class="pill">مفيش ميعاد لسه</span>';
+    return `<li class="row" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(s.text)}</div><div class="m">${when}</div></div>${s.amount>0?`<div class="amt debt">${money(s.amount)}</div>`:''}</li>`;
+  }).join('')+'</ul>';
 }
 
 function panel(){
@@ -270,6 +303,10 @@ function cashSync(){
   const c=document.getElementById('cash');
   if(document.activeElement!==c)c.value=S.cash||'';
   updLeft();
+  document.getElementById('cashlog').querySelector('summary').textContent='سجل الإضافات ('+S.income.length.toLocaleString('ar-EG')+')';
+  document.getElementById('loglist').innerHTML=S.income.length
+    ?S.income.map(x=>`<li><span>${new Date(x.at).toLocaleDateString('ar-EG',{day:'numeric',month:'short'})} · ${esc(x.note||'إضافة مال')}</span><span class="amt">+${money(x.amt)}</span><button class="del" type="button" data-act="undo" data-id="${x.id}">إلغاء</button></li>`).join('')
+    :'<li class="none">لسه ما أضفتش مبالغ.</li>';
 }
 function draw(){head();tabs();panel();cashSync();document.getElementById('bk').value=JSON.stringify(S)}
 
@@ -281,6 +318,7 @@ document.addEventListener('click',e=>{
   else if(a==='del'){S[k]=S[k].filter(x=>x.id!==id)}
   else if(a==='cleardone'){S[tab]=S[tab].filter(x=>!x.done)}
   else if(a==='clearex'){for(const x of ['pri','prep','debt','sup','miss'])S[x]=S[x].filter(i=>!i.ex)}
+  else if(a==='undo'){const x=S.income.find(y=>y.id===id);if(x){S.cash=Math.max(0,(+S.cash||0)-x.amt);S.income=S.income.filter(y=>y.id!==id)}}
   save();draw();
 });
 
@@ -293,7 +331,7 @@ document.addEventListener('submit',e=>{
     if(!o.text)return;
     if(k==='pri')o.lvl=+fd.get('lvl');
     if(k==='prep'||k==='debt'){o.amount=+fd.get('amount')||0;o.due=fd.get('due')||''}
-    if(k==='sup'){o.amount=+fd.get('amount')||0;o.phone=String(fd.get('phone')||'').trim();o.days=fd.getAll('days').map(Number)}
+    if(k==='sup'){o.amount=+fd.get('amount')||0;o.phone=String(fd.get('phone')||'').trim();o.fixed=fd.get('kind')!=='var';o.days=o.fixed?fd.getAll('days').map(Number):[];o.visit=o.fixed?'':(fd.get('visit')||'')}
     if(k==='miss'){o.qty=String(fd.get('qty')||'').trim();o.sup=String(fd.get('sup')||'').trim()}
     S[k].push(o);save();draw();
     const nf=document.querySelector('form.add input[name=text]');if(nf)nf.focus();
@@ -302,7 +340,26 @@ document.addEventListener('submit',e=>{
     const [k,id]=f.dataset.pay.split(':'), v=+new FormData(f).get('p');
     const i=S[k].find(x=>x.id===id);
     if(i&&v>0){i.amount=Math.max(0,i.amount-v);if(i.amount===0&&k==='debt')i.done=true;save();draw()}
+  }else if(f.dataset.visit){
+    e.preventDefault();
+    const i=S.sup.find(x=>x.id===f.dataset.visit);
+    if(i){i.visit=new FormData(f).get('v')||'';save();draw()}
   }
+});
+document.addEventListener('change',e=>{
+  if(e.target.name==='kind'&&e.target.form){
+    const f=e.target.form,v=e.target.value==='var';
+    f.querySelector('.fixedbox').hidden=v;f.querySelector('.varbox').hidden=!v;
+  }
+});
+document.getElementById('addcash').addEventListener('submit',e=>{
+  e.preventDefault();
+  const amt=+document.getElementById('addamt').value;
+  if(!(amt>0))return;
+  const note=document.getElementById('addnote').value.trim();
+  S.cash=(+S.cash||0)+amt;
+  S.income.unshift({id:uid(),amt,note,at:new Date().toISOString()});
+  save();e.target.reset();draw();document.getElementById('addamt').focus();
 });
 
 document.getElementById('bkCopy').addEventListener('click',()=>{
